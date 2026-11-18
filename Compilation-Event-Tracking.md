@@ -1,5 +1,3 @@
-# Compilation Event Tracking
-
 ## Purpose
 Records every compile a student triggers in BlueJ: whether it succeeded, and for each error its
 code, category, line number and message.
