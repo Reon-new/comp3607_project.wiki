@@ -451,7 +451,7 @@ Design notes:
 
 ---
 
-## Legacy Bootstrap: `InteractionRecorder`
+### `InteractionRecorder`
 
 *Source* | Author: [YOUR NAME] | Extends: `bluej.extensions2.Extension`
 
