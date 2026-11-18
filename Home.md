@@ -40,7 +40,11 @@ The handout requires the documentation to name the students who produced the cod
 |---|---|
 | Shared event interfaces (`TelemetryEvent`, `EventSink`, `ConsoleSink`) | [YOUR NAME] |
 | Project and class lifecycle tracking | M. Oves Kalam |
-| Execution event tracking | M. Oves Kalam|
+| Editor Interactions | Reon Toney |
+| Compilation Events | Josiah Alexis |
+| Execution event tracking | M. Oves Kalam |
+| Telemetry serialization & JSON schema generation | Josiah Alexis |
+| PDF report processing & generation | Reon Toney |  
 | BlueJ adapters and extension entry class | [YOUR NAME] |
 | Unit tests for the components above | M. Oves Kalam|
 | [Other components] | [TEAMMATE 1 NAME] / [TEAMMATE 2 NAME] |
