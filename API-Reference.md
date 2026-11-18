@@ -15,6 +15,7 @@ Base path of all source files: `src/main/java/comp3607_project/`
 | `comp3607_project.lifecycle` | Project and class lifecycle events and the tracker that produces them | No |
 | `comp3607_project.execution` | Execution events and the tracker that produces them | No |
 | `comp3607_project.adapter` | Translates BlueJ listener callbacks into tracker calls | Yes |
+| `comp3607_project.editor_interactions` | Keystroke, idle-gap, and file-save events and the sources that produce them | No |
 
 Only `HelloExtension` and the two adapters touch the BlueJ API. Everything else is plain Java and is unit tested without BlueJ.
 
