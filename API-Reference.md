@@ -301,3 +301,208 @@ The serialiser reads events through `TelemetryEvent` (type, timestamp, target) a
 | `ExecutionTracker` counters | `totalRuns`, `completedRuns`, `exceptionRuns`, `terminatedRuns` (session metadata) |
 
 Where to go next: [Design](Design) explains why the classes are arranged this way, and [Testing and Evaluation](Testing-and-Evaluation) shows how each one is tested.
+
+## Package `comp3607_project.editor_interactions`
+
+### `InteractionEvent`
+
+*Source* | Author: [YOUR NAME] | Kind: class (immutable)
+
+The single value object that flows through this package. It records what happened, when, and how long it had been since the previous signal of the same kind.
+
+| Member | Description |
+| --- | --- |
+| `Kind kind()` | `KEY` for keystrokes, `EDIT` for file saves. |
+| `Instant timestamp()` | When the event occurred. |
+| `long gapSincePreviousMs()` | Time since the previous event of the same kind, in ms. `0` for the first event. |
+| `String detail()` | Key text for `KEY`, file name for `EDIT`. |
+| `boolean classifiedAsIdle()` | `true` if the gap exceeded the configured idle threshold. |
+
+`toString()` renders a compact tag, for example `[KEY] gap=120ms detail=A` or `[IDLE] gap=7300ms detail=A`.
+
+### `InteractionSource`
+
+*Source* | Author: [YOUR NAME] | Kind: interface (extends `Closeable`)
+
+| Method | Description |
+| --- | --- |
+| `void start()` | Begins producing events. Must be idempotent. |
+| `void close()` | Stops production and releases native resources. |
+
+### `InteractionObserver`
+
+*Source* | Author: [YOUR NAME] | Kind: interface
+
+| Method | Description |
+| --- | --- |
+| `void onInteraction(InteractionEvent event)` | Called for every published event. |
+
+### `IdleClassifier`
+
+*Source* | Author: [YOUR NAME] | Kind: interface
+
+| Method | Description |
+| --- | --- |
+| `boolean isIdle(long gapMs)` | Decides whether a gap counts as an idle period. |
+
+The only implementation, `ThresholdIdleClassifier`, returns `gapMs > thresholdMs` and rejects non-positive thresholds in its constructor.
+
+---
+
+
+
+### `KeyboardSource`
+
+*Source* | Author: [YOUR NAME] | Implements: `InteractionSource`
+
+Registers an `AWTEventListener` on the default `Toolkit` for `KEY_EVENT_MASK` and publishes an `InteractionEvent` for every `KEY_PRESSED`. Key *releases* are ignored so that one physical press does not double-count.
+
+- Tracks `lastKeyTime` atomically; the gap and idle flag are computed per event.
+- `start()` and `close()` are guarded by `AtomicBoolean`, so calling them twice is safe.
+- `close()` removes the listener so the source leaves no AWT hooks behind.
+
+### `FileWatchSource`
+
+*Source* | Author: [YOUR NAME] | Implements: `InteractionSource`
+
+Wraps a `java.nio.file.WatchService` registered on a project directory for `ENTRY_MODIFY` and `ENTRY_CREATE`. A daemon thread (`InteractionRecorder-watch`) drains the watch queue.
+
+- Only `.java` files are reported; build artefacts and scratch files are skipped.
+- Only `ENTRY_MODIFY` currently produces an event — `ENTRY_CREATE` is watched so the registration is valid, but creation is not classified as an edit.
+- Emits `InteractionEvent.Kind.EDIT` with `classifiedAsIdle` always `false` (idle classification is a keystroke concept; edits are always reported).
+- `close()` closes the `WatchService` and interrupts the thread; `InterruptedException` and `ClosedWatchServiceException` are handled as clean shutdown signals.
+
+---
+
+
+
+### `InteractionMonitor`
+
+*Source* | Author: [YOUR NAME] | Kind: class
+
+A small, thread-safe fan-out hub. It holds a `CopyOnWriteArrayList<InteractionObserver>` so registration can happen while the watch thread is publishing.
+
+| Method | Description |
+| --- | --- |
+| `void addObserver(InteractionObserver)` | Adds an observer if non-null. |
+| `void removeObserver(InteractionObserver)` | Removes an observer. |
+| `void publish(InteractionEvent)` | Calls every observer; a `RuntimeException` from one observer is logged and does **not** stop the rest. |
+
+### `TelemetryInteractionObserver`
+
+*Source* | Author: [YOUR NAME] | Implements: `InteractionObserver`
+
+Bridges this package to the shared `EventSink`. Wraps each accepted event in an `InteractionTelemetryEvent` and calls `sink.accept(...)`.
+
+| Member | Description |
+| --- | --- |
+| Constructor `(EventSink, Supplier<String> project)` | Forwards every event; the supplier is called lazily for the project name. |
+| Constructor `(EventSink, Supplier<String>, Predicate<InteractionEvent>)` | Forward only events matching the predicate. |
+| `static boolean editsAndIdleOnly(InteractionEvent)` | Default filter used by `EditorTelemetry`'s keyboard monitor: keeps file edits and idle keystrokes, drops ordinary key presses. |
+
+### `ConsoleLoggingObserver`
+
+*Source* | Author: [YOUR NAME] | Implements: `InteractionObserver`
+
+Development aid: prints every event's `toString()` to `System.out`. Used by the legacy `InteractionRecorder`; not used by `EditorTelemetry`.
+
+### `InteractionTelemetryEvent`
+
+*Source* | Author: [YOUR NAME] | Implements: `TelemetryEvent`
+
+Adapts an `InteractionEvent` to the shared telemetry contract.
+
+| Method | Behaviour |
+| --- | --- |
+| `getEventType()` | `EDITOR_IDLE` when classified as idle, otherwise `EDITOR_KEY` or `EDITOR_EDIT`. |
+| `getTimestamp()` | The event's epoch milliseconds. |
+| `getTarget()` | The file name for `EDIT`, otherwise the project name. |
+| `getProject()` | The project name associated with the event, or `null`. |
+
+`toString()` renders e.g. `EDITOR_EDIT project=MathQuiz gap=1200ms`.
+
+---
+
+
+
+### `EditorTelemetry`
+
+*Source* | Author: [YOUR NAME] | Kind: class
+
+The recommended entry point. Owns the active sources and wires them to the shared sink with sensible default filters. All public methods are `synchronized` so BlueJ's threads can call them safely.
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `IDLE_THRESHOLD_MS` | `5000` | Gaps larger than this are reported as idle. |
+
+| Method | Description |
+| --- | --- |
+| `EditorTelemetry(EventSink sink, Supplier<String> currentProject)` | Stores the sink and the current-project supplier. |
+| `start()` | Creates the keyboard source and its monitor **once**; a second call is a no-op. The keyboard monitor uses `editsAndIdleOnly`, so ordinary keystrokes never reach the sink. |
+| `projectOpened(Path dir)` | Starts a `FileWatchSource` for a directory, **once per directory** (keyed by `Path`). The project name defaults to the folder's file name. |
+| `projectClosed(Path dir)` | Closes and forgets the watcher for that directory, if any. |
+| `close()` | Closes every watcher and the keyboard source; clears all state. Safe to call more than once. |
+
+Design notes:
+
+- Idempotency is enforced with explicit state (`keyboard != null`, `watchers.containsKey(dir)`), not by the sources themselves — the sources are also idempotent, so the two layers agree.
+- Each watched project gets its own `InteractionMonitor` because each has a distinct project-name supplier.
+- A file watcher always reports every `EDIT`; idle filtering applies only to the keyboard monitor.
+
+---
+
+## Legacy Bootstrap: `InteractionRecorder`
+
+*Source* | Author: [YOUR NAME] | Extends: `bluej.extensions2.Extension`
+
+A standalone extension that predates the shared telemetry model. It builds its own `InteractionMonitor`, attaches a `ConsoleLoggingObserver`, and starts a `KeyboardSource` and a `FileWatchSource` on the first open project. **It does not use `EventSink`** — events go to the console only.
+
+> Prefer `EditorTelemetry` for new work. `InteractionRecorder` is retained for reference and for running the interaction sources in isolation inside BlueJ.
+
+| Method | Behaviour |
+| --- | --- |
+| `startup(BlueJ)` | Wires the sources described above; falls back to `user.dir` if no project is open. |
+| `terminate()` | Closes sources in reverse order. |
+| `getName()` / `getDescription()` / `getVersion()` | Extension metadata. |
+| `isCompatible()` | Always `true`. |
+
+---
+
+## Package dependency summary
+
+| Class | Depends on BlueJ? | Depends on `model`? |
+| --- | --- | --- |
+| `InteractionEvent`, `InteractionObserver`, `InteractionMonitor` | No | No |
+| `InteractionSource`, `KeyboardSource`, `FileWatchSource` | No | No |
+| `IdleClassifier`, `ThresholdIdleClassifier` | No | No |
+| `ConsoleLoggingObserver` | No | No |
+| `TelemetryInteractionObserver`, `InteractionTelemetryEvent` | No | Yes (`EventSink`, `TelemetryEvent`) |
+| `EditorTelemetry` | No | Yes (`EventSink`) |
+| `InteractionRecorder` | Yes | No |
+
+Only `InteractionRecorder` touches `bluej.extensions2`; everything else can be unit-tested without a BlueJ runtime.
+
+---
+
+## Threading and safety notes
+
+- `InteractionMonitor` uses a `CopyOnWriteArrayList`, so observers can be added or removed while events are being published (e.g., during `EditorTelemetry.close()`).
+- `KeyboardSource` callbacks arrive on the AWT Event Dispatch Thread; do not perform blocking work in an observer.
+- `FileWatchSource` publishes from its dedicated daemon thread.
+- `EditorTelemetry`'s public API is `synchronized`; sources are already idempotent, so the lock mainly protects the `watchers` map and the `keyboard` reference.
+- Observer exceptions are contained by `InteractionMonitor`; a faulty sink will not tear down the watch or AWT threads.
+
+---
+
+## Typical wiring
+
+```java
+EventSink sink = new ConsoleSink();                 // or the team's queue sink
+Supplier<String> currentProject = () -> activeProjectName();
+
+EditorTelemetry telemetry = new EditorTelemetry(sink, currentProject);
+telemetry.start();                                  // keyboard -> sink (edits + idle)
+
+telemetry.projectOpened(projectDir);                // per-project file watcher
+telemetry.projectClosed(projectDir);                // on project close
+telemetry.close();                                  // on extension shutdown
