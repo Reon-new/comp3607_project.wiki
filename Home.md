@@ -9,7 +9,7 @@
 
 This project is a plugin (an "extension") for the BlueJ coding editor. While a student creates a Java project, edits and compiles classes and runs code, the plugin listens to what BlueJ reports and records each action as a time-stamped telemetry event. The events are exported as a JSON file and summarised in a PDF report.
 
-This wiki documents the codebase. It describes the whole project scope, and gives full technical detail for the **project and class lifecycle** and **execution events** modules written by [YOUR NAME].
+This wiki documents the codebase. It describes the whole project scope, and gives full technical detail for the **project and class lifecycle** and **execution events** modules written by M. Oves Kalam.
 
 ## Wiki pages:
 
