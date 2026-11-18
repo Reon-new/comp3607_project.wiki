@@ -1,5 +1,3 @@
-# Telemetry Serialisation and JSON Schema
-
 ## Purpose
 Turns the events collected during a session into a time-stamped JSON file with session metadata,
 written into the project folder.
