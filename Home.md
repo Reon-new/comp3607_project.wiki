@@ -1,49 +1,146 @@
-# Welcome to the comp3607_project wiki!
-# BlueJ Telemetry Plugin
+# COMP3607 Group 30 --- BlueJ Telemetry Analytics Plugin
 
-**COMP 3607 Object Oriented Programming II | The University of the West Indies, St. Augustine | 2026/2027 Semester 1 | Group Project**
+Welcome to the GitHub Wiki for **Group 30's COMP3607 Object Oriented
+Programming II project** at The University of the West Indies,
+St. Augustine (Semester 1, 2026/2027).
 
-**Group 30:** Mohammed Oves Kalam, Reon Toney, Josiah Alexis
+This project develops a Java-based BlueJ extension that collects and
+analyses telemetry generated during Java programming sessions. The
+extension is intended to capture relevant student development activity
+in BlueJ and use the collected data to produce structured telemetry
+output and session reports.
 
-## What this project is:
+## Project at a Glance
 
-This project is a plugin (an "extension") for the BlueJ coding editor. While a student creates a Java project, edits and compiles classes and runs code, the plugin listens to what BlueJ reports and records each action as a time-stamped telemetry event. The events are exported as a JSON file and summarised in a PDF report.
+  Item                Details
+  ------------------- --------------------------------------------------
+  Course              COMP3607 --- Object Oriented Programming II
+  Institution         The University of the West Indies, St. Augustine
+  Semester            2026/2027 Semester 1
+  Group               30
+  Application         BlueJ telemetry analytics extension
+  Main technologies   Java, BlueJ Extensions API, Maven, JUnit 5
+  Data outputs        JSON telemetry and PDF session report
 
-This wiki documents the codebase. It describes the whole project scope, and gives full technical detail for the **project and class lifecycle** and **execution events** modules.
+## Project Objectives
 
-## Wiki pages:
+The project aims to provide a software tool that:
 
-| Page | What it covers |
-|---|---|
-| [Introduction](Introduction) | Team, roles, project purpose, scope objectives and boundaries |
-| [API Reference](API-Reference) | Every package, class, field and method of the lifecycle and execution modules |
-| [Design](Design) | Class diagrams, design patterns, SOLID principles and design decisions |
-| [How to Run](How-to-Run) | Setup, build, install into BlueJ and verify, step by step |
-| [Testing and Evaluation](Testing-and-Evaluation) | JUnit 5 test suite, coverage, evaluation scenarios and demo video |
+-   Collects relevant activity from Java programming sessions in BlueJ.
+-   Records project and class lifecycle activity, editor interactions,
+    compilation events, and program execution events.
+-   Structures collected events as timestamped telemetry data with
+    session information.
+-   Processes session data into summaries and metrics.
+-   Produces JSON data and a PDF report for reviewing programming
+    activity.
+-   Uses modular object-oriented design, recognised software design
+    patterns, and automated testing.
 
-## Project at a glance:
+## Main Functional Areas
 
-| Item | Detail |
-|---|---|
-| Language | Java 21 |
-| Build tool | Maven (packaged as a Maven project) |
-| Host application | BlueJ 6.0.1 (extensions API version 2) |
-| Testing | JUnit 5 (version 5.11.4) |
-| Design patterns (this module) | Observer, Adapter, Strategy (no Singleton) |
-| Repository | https://github.com/Reon-new/comp3607_project |
+### 1. Telemetry Collection
 
-## Who wrote what:
+The extension is organised around several categories of development
+activity:
 
-The handout requires the documentation to name the students who produced the code. Every class in the [API Reference](API-Reference) has an **Author** entry, and the [Introduction](Introduction) lists each member's contributions. The commit history of the repository shows the same authorship.
+-   **Project and class lifecycle:** project opening and closing, and
+    class creation, modification, renaming, and deletion where supported
+    by the BlueJ API.
+-   **Editor interactions:** keyboard activity, file changes, and
+    idle-time detection.
+-   **Compilation events:** successful and unsuccessful compilation
+    attempts, including classification of compiler errors.
+-   **Execution events:** program and method invocations, including
+    normal completion, runtime-exception outcomes, and user-terminated
+    executions.
 
-| Component | Author |
-|---|---|
-| Project and class lifecycle tracking | M. Oves Kalam |
-| Editor interaction tracking | Reon Toney |
-| [Compilation event tracking](Compilation-Event-Tracking) | Josiah Alexis |
-| Execution event tracking | M. Oves Kalam |
-| [Telemetry serialization & JSON schema generation](Telemetry-Serialisation-and-JSON-Schema) | Josiah Alexis |
-| PDF report processing & generation | Reon Toney |
-| BlueJ adapters and extension entry class | [YOUR NAME] |
-| Unit tests for the components above | M. Oves Kalam |
-| [Other components] | [TEAMMATE 1 NAME] / [TEAMMATE 2 NAME] |
+> **Implementation note:** BlueJ's extension API does not expose every
+> requested action as a direct event. The implementation therefore uses
+> the available callbacks and records only information that can be
+> reliably obtained. For example, the API reports an exception outcome
+> but does not provide the exception type or message through the
+> execution callback. See the relevant API Reference sections for these
+> limitations.
+
+### 2. Data Export and Reporting
+
+Collected events are passed through shared event-processing components
+and can be used to create:
+
+-   **JSON session data**, containing structured event records and
+    session summaries.
+-   **PDF reports**, containing report sections, metrics, tables, and
+    charts for reviewing collected activity.
+
+### 3. Testing and Quality Assurance
+
+The project uses **JUnit 5** to test internal components independently
+of the BlueJ graphical interface. The test areas include event tracking
+and mapping, serialisation, aggregation, export behaviour, and other
+supporting components.
+
+The project handout specifies a target of at least 75% code coverage and
+calls for tests of telemetry parsing/listeners, JSON serialisation, and
+report-data aggregation. Actual test and coverage results should be
+reported in the [Testing and Evaluation](Testing-and-Evaluation) page
+using the results produced by the current project build.
+
+## Project Team and Code Attribution
+
+The following contributors are identified for the implementation areas
+documented in this wiki. Each detailed page attributes the relevant
+classes and responsibilities to the student who produced them.
+
+  -----------------------------------------------------------------------
+  Student                             Documented contribution areas
+  ----------------------------------- -----------------------------------
+  **Mohammed Oves Kalam**             Project and class lifecycle
+                                      tracking; execution-event tracking;
+                                      JUnit 5 unit testing and quality
+                                      assurance
+
+  **Reon Toney**                      Editor-interaction components; PDF
+                                      report/export components and report
+                                      presentation support
+
+  **Josiah Alexis**                   Compilation-event tracking and
+                                      error classification; JSON
+                                      serialisation and session export;
+                                      event mapping/refactoring;
+                                      supporting editor-event and PDF
+                                      wiring
+  -----------------------------------------------------------------------
+
+Attribution describes the contribution information supplied by the
+project team. The repository's committed source code and Git history
+remain the authoritative record of the final implementation.
+
+## Wiki Contents
+
+Use the pages below to understand, build, run, and evaluate the project.
+
+-   **[Introduction](Introduction)** --- project background, scope,
+    objectives, users, and system overview.
+-   **[API Reference](API-Reference)** --- documented components,
+    classes, interfaces, responsibilities, and contributor attribution.
+-   **[Design](Design)** --- architecture, event flow, design decisions,
+    SOLID principles, and design patterns.
+-   **[How to Run](How-to-Run)** --- prerequisites, setup, build,
+    installation, and usage instructions.
+-   **[Testing and Evaluation](Testing-and-Evaluation)** --- test
+    organisation, commands, test data, coverage, and evaluation
+    scenarios.
+-   **[Home](Home)** --- this landing page.
+
+## Documentation and Accuracy
+
+This wiki documents the intended and implemented behaviour of the
+project. Where the BlueJ API imposes limitations, those limitations are
+stated rather than implying that unavailable information is captured.
+Test counts, coverage percentages, screenshots, and other evaluation
+results should match the output from the current checked-out version of
+the repository.
+
+For setup and usage, begin with [How to Run](How-to-Run). For technical
+details, consult [API Reference](API-Reference) and [Design](Design).
