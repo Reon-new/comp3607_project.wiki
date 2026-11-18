@@ -3,7 +3,7 @@
 
 **COMP 3607 Object Oriented Programming II | The University of the West Indies, St. Augustine | 2026/2027 Semester 1 | Group Project**
 
-**Group [GROUP NUMBER]:** Mohammed Oves Kalam, Reon Toney, Josiah Alexis
+**Group 30:** Mohammed Oves Kalam, Reon Toney, Josiah Alexis
 
 ## What this project is:
 
