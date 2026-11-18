@@ -38,10 +38,9 @@ The handout requires the documentation to name the students who produced the cod
 
 | Component | Author |
 |---|---|
-| Shared event interfaces (`TelemetryEvent`, `EventSink`, `ConsoleSink`) | [YOUR NAME] |
 | Project and class lifecycle tracking | M. Oves Kalam |
-| Editor Interactions | Reon Toney |
-| Compilation Events | Josiah Alexis |
+| Editor interaction tracking | Reon Toney |
+| Compilation event tracking | Josiah Alexis |
 | Execution event tracking | M. Oves Kalam |
 | Telemetry serialization & JSON schema generation | Josiah Alexis |
 | PDF report processing & generation | Reon Toney |  
