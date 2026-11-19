@@ -1,465 +1,232 @@
 # Design
 
-This page explains how the project and class lifecycle and execution event modules are designed, and why. Author of all code described here: [YOUR NAME]. Class-level details are in the [API Reference](API-Reference).
+**Course:** COMP3607 – Object Oriented Programming II  
+**Project:** BlueJ Telemetry Analytics Extension  
+**Group:** 30
 
-## 1. Architecture
+## 1. Design overview
 
-The design has one rule: **only a thin layer of adapter classes touches BlueJ.** Everything else is plain Java that can be tested without opening BlueJ.
+The project is designed as a modular BlueJ extension that collects telemetry from a student's programming session, processes the events, and produces two main outputs:
 
-| Layer | Classes | Responsibility |
-|---|---|---|
-| Entry point | [HelloExtension](API-Reference#helloextension) | Loaded by BlueJ; creates and wires everything; registers listeners |
-| Adapters | [BlueJLifecycleAdapter](API-Reference#bluejlifecycleadapter), [BlueJExecutionAdapter](API-Reference#bluejexecutionadapter) | Receive BlueJ callbacks and translate them into plain calls |
-| Logic | [LifecycleTracker](API-Reference#lifecycletracker), [ExecutionTracker](API-Reference#executiontracker) | Decide which event to produce, keep counters |
-| Data | [LifecycleEvent](API-Reference#lifecycleevent), [ExecutionEvent](API-Reference#executionevent), [InvocationInfo](API-Reference#invocationinfo) and the enums | Immutable descriptions of what happened |
-| Output boundary | [TelemetryEvent](API-Reference#telemetryevent), [EventSink](API-Reference#eventsink), [ConsoleSink](API-Reference#consolesink) | Where events leave the module (the team's queue plugs in here) |
+1. A structured JSON file saved in the relevant BlueJ project directory.
+2. A PDF report containing summaries, charts, and activity information.
 
-## 2. Overall class diagram
+The design separates BlueJ-specific integration from the internal event model, data processing, and output generation. This helps keep the core logic easier to test and reduces the dependency of internal components on the BlueJ user interface.
 
-Classes marked `BlueJ API` belong to BlueJ; everything else is ours.
+The system is organised around feature areas: lifecycle tracking, compilation tracking, execution tracking, editor interaction monitoring, event collection and mapping, JSON export, and PDF reporting.
 
-```mermaid
-classDiagram
-    direction TB
+## 2. High-level architecture
 
-    class Extension {
-        <<BlueJ API>>
-    }
-    class PackageListener {
-        <<BlueJ API interface>>
-        +packageOpened(PackageEvent ev)
-        +packageClosing(PackageEvent ev)
-    }
-    class ClassListener {
-        <<BlueJ API interface>>
-        +classStateChanged(ClassEvent ev)
-        +classNameChanged(ClassEvent ev)
-        +classRemoved(ClassEvent ev)
-    }
-    class InvocationFinishedListener {
-        <<BlueJ API interface>>
-        +invocationFinished(InvocationFinishedEvent ev)
-    }
-
-    class HelloExtension {
-        +startup(BlueJ bluej)
-        +terminate()
-    }
-    class BlueJLifecycleAdapter {
-        -LifecycleTracker tracker
-    }
-    class BlueJExecutionAdapter {
-        -ExecutionTracker tracker
-    }
-
-    class LifecycleTracker {
-        -EventSink sink
-        -LongSupplier clock
-        -long settleMillis
-        +projectOpened(String project, Collection existingClasses)
-        +projectClosed(String project)
-        +classStateChanged(String project, String className, boolean compiled, boolean hasError)
-        +classRenamed(String project, String oldName, String newName)
-        +classRemoved(String project, String className)
-    }
-    class ExecutionTracker {
-        -EventSink sink
-        -LongSupplier clock
-        -int totalRuns
-        +invocationFinished(InvocationInfo info)
-        +getTotalRuns() int
-    }
-
-    class TelemetryEvent {
-        <<interface>>
-        +getEventType() String
-        +getTimestamp() long
-        +getTarget() String
-    }
-    class EventSink {
-        <<interface>>
-        +accept(TelemetryEvent event)
-    }
-    class ConsoleSink {
-        +accept(TelemetryEvent event)
-    }
-
-    class LifecycleEvent {
-        -LifecycleEventType type
-        -long timestamp
-        -String project
-        -String className
-        -String detail
-    }
-    class ExecutionEvent {
-        -ExecutionKind kind
-        -long timestamp
-        -InvocationInfo info
-    }
-    class InvocationInfo {
-        <<record>>
-        String project
-        String className
-        String objectName
-        String methodName
-        int parameterCount
-        ExecutionOutcome outcome
-        String resultType
-    }
-    class LifecycleEventType {
-        <<enumeration>>
-        PROJECT_OPENED
-        PROJECT_CLOSED
-        CLASS_CREATED
-        CLASS_MODIFIED
-        CLASS_RENAMED
-        CLASS_DELETED
-    }
-    class ExecutionKind {
-        <<enumeration>>
-        CONSTRUCTOR
-        INSTANCE_METHOD
-        STATIC_METHOD
-        MAIN_METHOD
-        UNKNOWN
-    }
-    class ExecutionOutcome {
-        <<enumeration>>
-        COMPLETED
-        EXCEPTION
-        TERMINATED
-        UNKNOWN
-    }
-
-    HelloExtension --|> Extension
-    HelloExtension ..> BlueJLifecycleAdapter : creates and registers
-    HelloExtension ..> BlueJExecutionAdapter : creates and registers
-    HelloExtension ..> ConsoleSink : creates
-
-    BlueJLifecycleAdapter ..|> PackageListener
-    BlueJLifecycleAdapter ..|> ClassListener
-    BlueJExecutionAdapter ..|> InvocationFinishedListener
-
-    BlueJLifecycleAdapter --> LifecycleTracker : calls
-    BlueJExecutionAdapter --> ExecutionTracker : calls
-    BlueJExecutionAdapter ..> InvocationInfo : builds
-
-    LifecycleTracker --> EventSink : emits to
-    ExecutionTracker --> EventSink : emits to
-    LifecycleTracker ..> LifecycleEvent : creates
-    ExecutionTracker ..> ExecutionEvent : creates
-
-    ConsoleSink ..|> EventSink
-    LifecycleEvent ..|> TelemetryEvent
-    ExecutionEvent ..|> TelemetryEvent
-    EventSink ..> TelemetryEvent : accepts
-
-    LifecycleEvent --> LifecycleEventType
-    ExecutionEvent --> ExecutionKind
-    ExecutionEvent --> InvocationInfo
-    InvocationInfo --> ExecutionOutcome
-```
-
-## 3. How an event flows at run time
-
-This sequence shows a student running `divide(4, 0)` on an object `calc1`.
+The system follows an event-driven architecture. BlueJ callbacks and editor activity sources produce observations. These are converted into internal telemetry events, collected, and distributed to the required output components.
 
 ```mermaid
-sequenceDiagram
-    actor Student
-    participant BlueJ
-    participant Adapter as BlueJExecutionAdapter
-    participant Tracker as ExecutionTracker
-    participant Sink as EventSink
-
-    Student->>BlueJ: runs divide(4, 0) on calc1
-    BlueJ->>Adapter: invocationFinished(event)
-    Adapter->>Adapter: read names, parameter count, outcome
-    Adapter->>Tracker: invocationFinished(InvocationInfo)
-    Tracker->>Tracker: classify kind, update counters
-    Tracker->>Sink: accept(ExecutionEvent)
-    Note over Sink: ConsoleSink prints the event, the team queue stores it
+flowchart TD
+    A[BlueJ API and Editor Activity] --> B[Telemetry Adapters and Interaction Sources]
+    B --> C[Internal Telemetry Events]
+    C --> D[Event Collection and Mapping]
+    D --> E[Composite Event Sink]
+    E --> F[JSON Collection and Export]
+    E --> G[PDF Reporting Journal]
+    E --> H[Console / Diagnostic Output]
+    F --> I[Project Telemetry JSON]
+    G --> J[Metrics and Report Sections]
+    J --> K[PDF Writer]
+    K --> L[Telemetry PDF Report]
 ```
 
----
+### Main architectural layers
 
-## 4. Design patterns
-
-Three patterns are used in this module (Singleton is not used anywhere).
-
-| # | Pattern | Where it is applied |
-|---|---|---|
-| 1 | Observer | BlueJ's listener interfaces; `BlueJLifecycleAdapter` and `BlueJExecutionAdapter` are the observers; registration in `HelloExtension.startup` |
-| 2 | Adapter | `BlueJLifecycleAdapter` and `BlueJExecutionAdapter` adapt the BlueJ-free trackers to BlueJ's listener interfaces |
-| 3 | Strategy | `EventSink` with `ConsoleSink` (and the team's queue) as interchangeable strategies used by both trackers |
-
-### 4.1 Observer
-
-**Intent.** Let objects react to changes in another object without that object knowing who they are.
-
-**Where.** BlueJ is the subject. It offers `addPackageListener`, `addClassListener` and `addInvocationFinishedListener`, and it calls every registered listener when a project opens, a class changes or a run finishes. Our two adapters are concrete observers.
-
-```mermaid
-classDiagram
-    class BlueJ {
-        <<Subject, BlueJ API>>
-        +addPackageListener(PackageListener listener)
-        +addClassListener(ClassListener listener)
-        +addInvocationFinishedListener(InvocationFinishedListener listener)
-    }
-    class PackageListener {
-        <<Observer interface>>
-        +packageOpened(PackageEvent ev)
-        +packageClosing(PackageEvent ev)
-    }
-    class ClassListener {
-        <<Observer interface>>
-        +classStateChanged(ClassEvent ev)
-        +classNameChanged(ClassEvent ev)
-        +classRemoved(ClassEvent ev)
-    }
-    class InvocationFinishedListener {
-        <<Observer interface>>
-        +invocationFinished(InvocationFinishedEvent ev)
-    }
-    class BlueJLifecycleAdapter {
-        <<Concrete observer>>
-    }
-    class BlueJExecutionAdapter {
-        <<Concrete observer>>
-    }
-
-    BlueJ o-- PackageListener : notifies
-    BlueJ o-- ClassListener : notifies
-    BlueJ o-- InvocationFinishedListener : notifies
-    BlueJLifecycleAdapter ..|> PackageListener
-    BlueJLifecycleAdapter ..|> ClassListener
-    BlueJExecutionAdapter ..|> InvocationFinishedListener
-```
-
-**Code.** Registration happens in [`HelloExtension.startup`](API-Reference#helloextension):
-
-```java
-@Override
-public void startup(BlueJ bluej) {
-    EventSink sink = new ConsoleSink();
-
-    LifecycleTracker lifecycleTracker = new LifecycleTracker(sink, System::currentTimeMillis);
-    BlueJLifecycleAdapter lifecycleAdapter = new BlueJLifecycleAdapter(lifecycleTracker);
-    bluej.addPackageListener(lifecycleAdapter);
-    bluej.addClassListener(lifecycleAdapter);
-
-    ExecutionTracker executionTracker = new ExecutionTracker(sink, System::currentTimeMillis);
-    bluej.addInvocationFinishedListener(new BlueJExecutionAdapter(executionTracker));
-
-    System.out.println("[Telemetry] extension started");
-}
-```
-
-Annotation:
-
-1. `bluej.addPackageListener(lifecycleAdapter)` and `bluej.addClassListener(lifecycleAdapter)` register the same adapter object for two kinds of notification. BlueJ now calls `packageOpened`, `packageClosing`, `classStateChanged`, `classNameChanged` and `classRemoved` on it.
-2. `bluej.addInvocationFinishedListener(new BlueJExecutionAdapter(...))` registers the execution observer. BlueJ calls `invocationFinished` on it after each object creation or method call.
-3. The plugin never polls BlueJ. It only reacts, so there is no overhead while the student is idle.
-
-**Benefits.** The plugin adds telemetry without changing BlueJ. BlueJ does not know our classes exist, and more observers (for example a teammate's compile listener) can be registered beside ours without any change to ours. Events arrive exactly when they happen, which gives accurate timestamps.
-
-### 4.2 Adapter
-
-**Intent.** Make a class usable through an interface it does not implement, without changing the class.
-
-**Where.** BlueJ expects objects that implement its listener interfaces (the target interface). Our trackers have a different, BlueJ-free interface made of plain strings and booleans (the adaptee). The adapter classes sit in between: they implement BlueJ's interfaces and delegate to the trackers.
-
-```mermaid
-classDiagram
-    class BlueJ {
-        <<Client, BlueJ API>>
-    }
-    class ClassListener {
-        <<Target interface>>
-        +classStateChanged(ClassEvent ev)
-        +classNameChanged(ClassEvent ev)
-        +classRemoved(ClassEvent ev)
-    }
-    class BlueJLifecycleAdapter {
-        <<Adapter>>
-        -LifecycleTracker tracker
-    }
-    class LifecycleTracker {
-        <<Adaptee>>
-        +classStateChanged(String project, String className, boolean compiled, boolean hasError)
-        +classRenamed(String project, String oldName, String newName)
-        +classRemoved(String project, String className)
-    }
-
-    BlueJ --> ClassListener : uses
-    BlueJLifecycleAdapter ..|> ClassListener
-    BlueJLifecycleAdapter --> LifecycleTracker : delegates to
-```
-
-The same arrangement applies to `BlueJExecutionAdapter` (target `InvocationFinishedListener`, adaptee `ExecutionTracker`).
-
-**Code.** From [`BlueJLifecycleAdapter`](API-Reference#bluejlifecycleadapter):
-
-```java
-@Override
-public void classNameChanged(ClassEvent ev) {
-    try {
-        tracker.classRenamed(projectOf(ev), ev.getOldName(), ev.getBClass().getName());
-    } catch (ExtensionException e) {
-        System.out.println("[Telemetry] class rename event failed: " + e.getMessage());
-    }
-}
-```
-
-and from [`BlueJExecutionAdapter`](API-Reference#bluejexecutionadapter):
-
-```java
-private ExecutionOutcome outcomeOf(InvocationFinishedEvent.EventType type) {
-    if (type == null) {
-        return ExecutionOutcome.UNKNOWN;
-    }
-    return switch (type) {
-        case NORMAL_EXIT -> ExecutionOutcome.COMPLETED;
-        case EXCEPTION_EXIT -> ExecutionOutcome.EXCEPTION;
-        case TERMINATED_EXIT -> ExecutionOutcome.TERMINATED;
-        case UNKNOWN_EXIT -> ExecutionOutcome.UNKNOWN;
-    };
-}
-```
-
-Annotation:
-
-1. In `classNameChanged`, the BlueJ `ClassEvent` is unpacked into two plain strings (old and new name) plus the project name, and `tracker.classRenamed` receives only those strings. The tracker never sees a BlueJ type.
-2. The `catch` block is part of the adapter's job: a failure inside BlueJ's objects is contained here and logged. It cannot reach the tracker or break BlueJ.
-3. `outcomeOf` converts BlueJ's own enum into the module's `ExecutionOutcome`. If BlueJ's enum changes, only this method changes.
-
-**Benefits.** The BlueJ dependency is isolated in two classes. The trackers and events can be unit tested with ordinary objects (see [Testing and Evaluation](Testing-and-Evaluation)), and the module could be reused with another host by writing a new adapter.
-
-### 4.3 Strategy
-
-**Intent.** Define a family of interchangeable behaviours behind one interface and let the client choose one.
-
-**Where.** Both trackers need to "do something" with each finished event. That behaviour is `EventSink.accept`. `ConsoleSink` prints the event; the team's queue is another implementation; tests use a lambda that stores events in a list. The trackers (the contexts) do not know which one they hold.
-
-```mermaid
-classDiagram
-    class LifecycleTracker {
-        <<Context>>
-        -EventSink sink
-    }
-    class ExecutionTracker {
-        <<Context>>
-        -EventSink sink
-    }
-    class EventSink {
-        <<Strategy interface>>
-        +accept(TelemetryEvent event)
-    }
-    class ConsoleSink {
-        <<Concrete strategy>>
-        +accept(TelemetryEvent event)
-    }
-    class TeamQueueSink {
-        <<Concrete strategy, team queue>>
-        +accept(TelemetryEvent event)
-    }
-
-    LifecycleTracker --> EventSink
-    ExecutionTracker --> EventSink
-    ConsoleSink ..|> EventSink
-    TeamQueueSink ..|> EventSink
-```
-
-**Code.** The strategy interface and one concrete strategy:
-
-```java
-public interface EventSink {
-    void accept(TelemetryEvent event);
-}
-```
-
-```java
-public class ConsoleSink implements EventSink {
-    @Override
-    public void accept(TelemetryEvent event) {
-        System.out.println("[Telemetry] " + event);
-    }
-}
-```
-
-and the context using it, from [`LifecycleTracker`](API-Reference#lifecycletracker):
-
-```java
-private void emit(LifecycleEventType type, String project, String className, String detail) {
-    sink.accept(new LifecycleEvent(type, clock.getAsLong(), project, className, detail));
-}
-```
-
-Annotation:
-
-1. `EventSink` has a single method, so a strategy is easy to write: `ConsoleSink` is four lines.
-2. `emit` builds the event and hands it over through `sink.accept(...)`. It does not say where the event goes.
-3. The sink is passed into the constructor, so the choice of strategy is made once, in `HelloExtension.startup` (`new ConsoleSink()`), and could be switched to the queue by changing that one line.
-
-**Benefits.** Changing where events go (console, queue, file) needs no change to the trackers. During development the console strategy made every event visible in BlueJ's log, and the unit tests use a list-collecting strategy to check events exactly.
-
----
-
-## 5. SOLID principles
-
-| Principle | How the design follows it | Where |
-|---|---|---|
-| **S**ingle Responsibility | Each class has one reason to change. Adapters only translate. Trackers only decide which event to emit. Events only hold data. `ConsoleSink` only prints. | `BlueJLifecycleAdapter`, `LifecycleTracker`, `LifecycleEvent`, `ConsoleSink` |
-| **O**pen/Closed | New destinations for events (a queue, a file) are added by writing a new `EventSink`, with no change to the trackers. A teammate's component can also emit events by implementing `TelemetryEvent`. | `EventSink`, `TelemetryEvent` |
-| **L**iskov Substitution | Any `EventSink` can replace `ConsoleSink`, and any `TelemetryEvent` can replace a `LifecycleEvent`, without the code that uses them behaving incorrectly. The unit tests substitute a list-collecting sink for the real one. | `LifecycleTrackerTest`, `ExecutionTrackerTest` |
-| **I**nterface Segregation | The interfaces are small: `EventSink` has one method and `TelemetryEvent` has three. The adapters implement only the BlueJ listener interfaces they need, and lifecycle and execution observation are split into separate adapters. | `EventSink`, `TelemetryEvent`, the adapters |
-| **D**ependency Inversion | The trackers depend on abstractions (`EventSink`, `LongSupplier`), not on `System.currentTimeMillis`, the console or BlueJ. The concrete choices are made at one place, `HelloExtension.startup`. | Tracker constructors |
-
-The dependency-inversion point can be seen in the tracker constructor:
-
-```java
-public LifecycleTracker(EventSink sink, LongSupplier clock, long settleMillis) {
-    this.sink = sink;
-    this.clock = clock;
-    this.settleMillis = settleMillis;
-}
-```
-
-Because the clock is an injected `LongSupplier`, tests can move time by hand and check the five-second settle window without waiting.
-
-**Trade-offs, stated honestly.**
-
-- `HelloExtension` creates concrete classes with `new`. This is deliberate: it is the composition root, the one place that is allowed to know the concrete classes.
-- Adding a new kind of lifecycle or execution event means adding a constant to an enum and a branch in a tracker. That is acceptable for a closed, small set of BlueJ events, and it keeps the code easy to follow.
-
----
-
-## 6. Design decisions
-
-| Decision | Reason |
+| Layer | Responsibility |
 |---|---|
-| Events are immutable (`private final` fields, a record for `InvocationInfo`) | Events cross thread boundaries on their way to the queue; immutable objects are safe to share |
-| Trackers' public methods are `synchronized` | BlueJ may deliver callbacks from different threads |
-| Tracker output goes through `EventSink` | One integration point with the team's queue |
-| Time comes from an injected `LongSupplier` | Makes time-dependent behaviour testable |
-| Only the parameter **count** and the result **type** are recorded | Parameter values can contain student data; the Activity 1 scope says personal data is ignored |
-| Adapters catch `ExtensionException` and `RuntimeException` and log | Telemetry must never disturb the student's work |
-| A class seen for the first time is `CLASS_CREATED`; classes already in a project when it opens are remembered silently | BlueJ has no "class added" event, so creation is inferred from classes the tracker has not seen |
-| A five-second "settle window" after a class is created or renamed | See the findings below |
+| BlueJ integration | Receives lifecycle, compilation, and execution callbacks from BlueJ |
+| Interaction monitoring | Observes editor activity through keyboard and file-watching sources |
+| Event model | Represents observations as structured telemetry events |
+| Collection and mapping | Collects events and maps feature-specific event types into the common output representation |
+| Export and reporting | Produces JSON data and PDF reports |
+| Testing | Verifies internal behaviour, aggregation, serialisation, export, and report generation |
 
-## Findings from real BlueJ sessions that shaped the design
+The diagram is a logical view of the design. It does not imply that every class communicates directly with every other class; the implementation uses the interfaces, observers, adapters, and sinks described below.
 
-The design was driven by what BlueJ actually sends, which was checked by running the plugin and reading BlueJ's debug log.
+## 3. Event lifecycle and data flow
 
-| Observation | Evidence | Design response |
+A typical telemetry event follows this sequence:
+
+1. **Observation:** BlueJ reports an event through a listener, or an editor source observes an interaction.
+2. **Adaptation:** The BlueJ-facing adapter or interaction component translates the observation into the extension's internal representation.
+3. **Collection:** The event is passed into the telemetry event pipeline and collected.
+4. **Mapping:** The appropriate mapper converts the event into the stable representation needed for serialisation.
+5. **Distribution:** The configured event sinks receive the event.
+6. **Output:** The JSON exporter and PDF reporting components use the collected information to produce their respective outputs.
+
+The JSON and PDF outputs serve different purposes. JSON preserves structured session and event data for later inspection or processing. The PDF presents aggregated information in a human-readable report.
+
+## 4. Main design components
+
+### 4.1 BlueJ integration and lifecycle tracking
+
+The BlueJ integration layer listens for supported project, class, compilation, and execution callbacks. It translates external API information into internal events rather than allowing the rest of the system to depend directly on BlueJ callback types.
+
+Project and class lifecycle tracking records project open/close and supported class changes. The implementation must account for API gaps: project creation/deletion is not directly reported by the relevant BlueJ callbacks, and class creation is inferred when a class is first observed.
+
+Execution tracking uses BlueJ's invocation-finished callback to record constructor and method outcomes. The callback distinguishes normal, exceptional, and terminated execution. It does not provide exception type/message or general program console output, so those details are not treated as guaranteed telemetry.
+
+### 4.2 Compilation tracking
+
+Compilation tracking is split into:
+
+- `BlueJCompileAdapter`, which receives BlueJ compilation callbacks and forwards relevant results.
+- `CompileTracker`, which manages compile attempts and creates compile events.
+- `CompileErrorClassifier`, which classifies compiler messages into stable codes and categories.
+- `CompileEvent`, which represents the result in the internal event model.
+
+A compile attempt can produce several error events. Those error events share the same attempt identifier, allowing summaries to count attempts separately from individual errors.
+
+### 4.3 Editor interaction monitoring
+
+The interaction subsystem separates activity sources from the logic that interprets and distributes observations.
+
+- `KeyboardSource` observes keyboard activity.
+- `FileWatchSource` observes relevant file activity.
+- `EditorTelemetry` coordinates source startup and project-level monitoring.
+- `InteractionMonitor` coordinates monitoring.
+- `InteractionObserver` provides the observer contract.
+- `TelemetryInteractionObserver` forwards selected interaction information into telemetry.
+- `IdleClassifier` and `ThresholdIdleClassifier` support active/idle classification.
+
+This design makes it possible to add or replace an interaction source without rewriting the event model or report aggregation logic.
+
+The interaction design is privacy-conscious: ordinary keystrokes are filtered, and typed key text is not written into the JSON telemetry output.
+
+### 4.4 Event collection and distribution
+
+The event pipeline uses a common sink abstraction so event producers do not need to know every output destination.
+
+`CompositeSink` forwards events to multiple configured sinks. The documented destinations include the JSON event collector, the PDF reporting journal, and console/diagnostic output. Sink isolation prevents an exception in one destination from automatically blocking the others.
+
+This separation also makes the event pipeline easier to test: a component can be tested with a test sink rather than requiring a live BlueJ session or a real output file.
+
+### 4.5 JSON export
+
+The JSON export subsystem is responsible for stable, structured session output.
+
+`TelemetryJsonSerialiser` produces a schema containing session metadata and timestamped events. `EventCollector` stores the collected events, while `SummaryBuilder` and `SessionSummary` provide aggregated session information.
+
+`SessionExporter` writes the relevant session data into the corresponding BlueJ project directory. `ProjectDirectoryTracker` and `BlueJProjectDirAdapter` connect export behaviour to project directory and lifecycle information.
+
+The export design keeps project data separate: an export for one project should contain only that project's events. Empty sessions do not produce a telemetry file, and unchanged data can be skipped.
+
+### 4.6 PDF reporting
+
+The PDF reporting subsystem is coordinated through `TelemetryReportFacade`. It brings together telemetry and interaction information, metrics, charts, and report output.
+
+The report is assembled from reusable sections and drawing commands. The documented section components include:
+
+- `SummarySection`
+- `ChartsSection`
+- `TimelineSection`
+- `QualityTableSection`
+- `SessionEndSection`
+
+The command components encapsulate PDF operations such as writing titles, paragraphs, tables, images, page breaks, and active/idle bars. `PdfBoxWriter` handles PDFBox-based output.
+
+Metrics and chart components calculate and present information such as compilation outcomes, error frequencies, run outcomes, class progression, active/idle time, and fixed-bucket histograms. Duration formatting converts time values into human-readable strings.
+
+## 5. Object-oriented design principles
+
+The implementation uses object-oriented separation of responsibilities to keep the system maintainable and testable.
+
+### Single Responsibility Principle (SRP)
+
+Classes are divided according to focused responsibilities. For example:
+
+- `CompileErrorClassifier` classifies compiler messages.
+- `CompileTracker` manages compile attempts.
+- `TelemetryJsonSerialiser` serialises telemetry.
+- `SessionExporter` handles writing JSON files.
+- `PdfBoxWriter` handles PDF output.
+- Report section classes construct individual parts of the report.
+
+This avoids placing event collection, classification, serialisation, and report rendering into one large class.
+
+### Open/Closed Principle (OCP)
+
+Strategy-based components allow behaviour to be extended by adding a new implementation rather than rewriting a central conditional block. The event mapper strategies and classification rules support this approach.
+
+### Liskov Substitution Principle (LSP)
+
+Components that implement common contracts, such as event sinks, event mappers, interaction sources, and observers, should be usable through those contracts without requiring callers to know their concrete implementation.
+
+### Interface Segregation Principle (ISP)
+
+The design uses focused contracts for distinct roles, including `EventSink`, `EventMapper`, `InteractionSource`, and `InteractionObserver`. A component should depend on the operations it needs rather than a broad interface containing unrelated responsibilities.
+
+### Dependency Inversion Principle (DIP)
+
+Higher-level processing is separated from concrete BlueJ callbacks and output mechanisms through internal contracts and adapters. This allows core logic to be tested with substitutes and reduces direct dependencies on external APIs.
+
+## 6. Design patterns
+
+The project uses multiple design patterns to structure its object-oriented implementation. The patterns below are supported by the documented component design.
+
+| Pattern | Where it is applied | Design benefit |
 |---|---|---|
-| BlueJ sends an "uncompiled" class-state signal about 5 ms after a class is created, although the student has not edited it | `CLASS_CREATED` for `Dog` at 1794645400838 ms, then an unwanted `CLASS_MODIFIED` at 1794645400843 ms | The settle window swallows the first "modified" signal after creation |
-| BlueJ rewrites the class name inside the source file after a rename, which causes a second signal about 2 seconds later | `CLASS_RENAMED` at 1794645589919 ms, then an unwanted `CLASS_MODIFIED` for `Cat` at 1794645591878 ms | The same settle window after a rename (default 5000 ms, a constructor parameter) |
-| Class state events only fire when the compile state changes | Two edits made while a class was already uncompiled produced one `CLASS_MODIFIED` | `CLASS_MODIFIED` is documented as "first edit since the last compile" |
-| For a failed or terminated run, the method name is empty | Log line `EXECUTION_EXCEPTION ... object=calc1 method=null params=2` | `kindOf` classifies such runs as `INSTANCE_METHOD` when an object is known, otherwise `UNKNOWN`, instead of mistaking them for constructors |
-| Reading the result of a `void` static method throws a `NullPointerException` inside BlueJ's event object | `could not read result: java.lang.NullPointerException` for `greet` and `main` | `BlueJExecutionAdapter.resultTypeOf` and `parameterCountOf` are defensive, so the run is still recorded |
-| BlueJ sends a class event for a project that is still opening, which cannot be read | `class state event failed: Project .../exectest is closed` at start-up | The adapter catches `ExtensionException`, logs it and continues; at most one start-up event is lost |
-| The API event carries no exception type or message and gives no access to console output | `ResultEvent: EXCEPTION_EXIT BClass=Calc objectName=calc1` and no output fields | Recorded as documented limits in the [Introduction](Introduction#boundaries-what-the-modules-do-and-do-not-do) |
+| **Adapter** | BlueJ-facing components such as `BlueJCompileAdapter` and `BlueJProjectDirAdapter` | Converts external BlueJ callbacks and information into interfaces understood by the internal system |
+| **Observer** | Interaction sources and `InteractionObserver` implementations | Allows observers to receive activity notifications without coupling sources to specific consumers |
+| **Strategy** | Event mapper implementations and compile classification rules | Encapsulates interchangeable mapping/classification behaviour |
+| **Factory** | `EventMappers` and `ReportSectionFactory` | Centralises selection or creation of the appropriate mapper or report section |
+| **Composite** | `CompositeSink` | Treats multiple event destinations as one sink while forwarding events to each destination |
+| **Builder** | `SummaryBuilder` and `ReportBuilder` | Separates construction of summary/report objects from the components that use them |
 
-The settle window has one known side effect: a genuine edit made within five seconds of creating or renaming a class is swallowed once. This was accepted because it removes far more false events than real ones, and the window length can be changed in the constructor.
+**Singleton is not used as a required design pattern.** The project design uses the patterns above to meet the object-oriented design requirement without relying on Singleton.
+
+## 7. Error handling and resilience
+
+The design includes defensive handling at integration and output boundaries:
+
+- BlueJ adapter callbacks protect the BlueJ application from telemetry-processing failures.
+- Unknown or incomplete compiler information is represented through fallback classification rather than being discarded.
+- Compile results that arrive without a previously recorded start are still assigned an attempt identifier.
+- `CompositeSink` isolates sink failures so one destination does not prevent delivery to other destinations.
+- JSON and PDF export are triggered through lifecycle/termination integration, with failures handled so a reporting error does not crash BlueJ.
+- Missing execution details are handled defensively rather than assumed to be present.
+
+## 8. Privacy and data integrity considerations
+
+The interaction subsystem is designed to capture activity patterns rather than student-authored text. Ordinary keystrokes are filtered, and key text is not included in JSON telemetry.
+
+The JSON design uses a stable schema version and includes both ISO timestamps and epoch-millisecond timestamps. Consistent event fields support downstream processing, while event-specific fields preserve the information relevant to each event type.
+
+Project-specific export is important for data integrity: each project's output should contain only events associated with that project.
+
+## 9. Testing considerations arising from the design
+
+The architecture supports testing internal components independently of the BlueJ graphical environment. Unit tests can exercise trackers, classifiers, event mappers, collectors, summaries, serialisers, exporters, report metrics, and PDF generation with controlled inputs.
+
+BlueJ-dependent adapters and extension entry points require an appropriate BlueJ environment for direct integration testing. Their internal logic is separated where possible so that most behaviour can still be verified through unit tests.
+
+The development records report a test run of 337 tests with no failures or errors, 96% instruction coverage, and 91% branch coverage. The coverage calculation excluded BlueJ-dependent adapter/entry-point classes. These are historical results; re-run the test suite on the final merged branch before presenting them as the final project result.
+
+## 10. Design limitations
+
+The design is constrained by the information available from the BlueJ API:
+
+- Project creation and deletion are not directly observable through the lifecycle callbacks used.
+- Class creation is inferred from first observation.
+- Execution callbacks identify exceptional completion but do not provide exception class or message.
+- The invocation listener does not expose general student-program console output.
+- Interaction telemetry intentionally excludes typed key text.
+
+These limitations should be considered when interpreting the generated reports and when demonstrating the extension.
+
+## 11. Contributor responsibility
+
+| Contributor | Design areas |
+|---|---|
+| **Mohammed Oves Kalam** | Project/class lifecycle tracking, execution tracking, and overall unit testing and quality assurance |
+| **Reon Toney** | Editor interaction monitoring, interaction sources/observers, idle classification, and PDF report architecture/export |
+| **Josiah Alexis** | Compilation tracking/classification, event collection and mapping, JSON serialisation/export, summaries, and project directory export integration |
+
+---
+
+**Related Wiki pages:** [Home](Home) · [Introduction](Introduction) · [API Reference](API-Reference) · [How to Run](How-to-Run) · [Testing and Evaluation](Testing-and-Evaluation)
+
