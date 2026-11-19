@@ -1,67 +1,235 @@
 # Introduction
 
-## Project purpose
+## 1. Background
 
-Instructors and students rarely see *how* a program was built, only the final result. This plugin makes the process visible. It collects telemetry from BlueJ as a student works: which projects and classes were created, edited and deleted, when code was compiled, and what happened when it was run. At the end of a session it produces:
+BlueJ is an educational programming environment commonly used when
+learning Java. During a programming session, a student may create and
+edit classes, compile source code, correct errors, run programs, and
+interact with the editor. Reviewing only the final source code does not
+show the sequence of actions that took place while the student was
+developing a solution.
 
-- a **JSON file** containing session details and a chronological array of time-stamped events, and
-- a **PDF report** (2 to 4 pages) with charts and tables that explain the student's activity.
+**Group 30's COMP3607 project** develops a Java-based BlueJ extension
+that collects selected development-activity events and organises them as
+telemetry. The collected information can then be processed into
+structured JSON data and a PDF session report.
 
-The plugin is written in Java, built with Maven, uses at least three design patterns (Singleton is not used), follows the SOLID principles and is verified with a JUnit 5 test suite that runs without the BlueJ interface.
+The project is developed for COMP3607 Object Oriented Programming II at
+The University of the West Indies, St. Augustine, during Semester 1 of
+the 2026/2027 academic year.
 
-## Team and roles
+## 2. Problem Statement
 
-| Member | Role | Contributions |
-|---|---|---|
-| [YOUR NAME] | Developer: project and class lifecycle, execution events | Shared event interfaces; lifecycle tracker (project open and close, class creation, modification, rename and deletion); execution tracker (constructor calls, instance calls, static calls and `main`, with completed, exception and terminated outcomes); BlueJ adapters and the extension entry class; Maven setup for Java 21, the BlueJ dependency and JUnit 5; `.gitignore`; 32 unit tests for these modules |
-| [TEAMMATE 1 NAME] | [Role] | [Contributions] |
-| [TEAMMATE 2 NAME] | [Role] | [Contributions] |
+An instructor or reviewer may need more information than the final
+program outcome to understand a student's development process. For
+example, it can be useful to know whether a student repeatedly attempted
+compilation, encountered errors, modified classes, ran a program, or
+spent time actively editing.
 
-## Project scope
+The project aims to provide a consistent way to record selected
+programming-session events and summarise them for later review. The
+system is intended to support analysis of development activity;
+telemetry should not be interpreted as a complete record of every
+thought or action performed by a student.
 
-The team's agreed scope (Activity 1) is summarised here.
+## 3. Project Aim
 
-**The plugin captures** IDE state changes through BlueJ's extension API event listeners: project open and close, class creation and deletion, compile start and end, and program execution (object creation and method invocation). For compilation it logs each result with its error count, message category (syntax, symbol or type) and line number, and stores the time between consecutive compiles as an ordered list of intervals.
+The aim is to design and implement a BlueJ extension that collects
+relevant Java programming-session telemetry, processes the events, and
+generates structured data and a readable report.
 
-**The JSON export contains** session details (student ID placeholder, start and end times, duration, total compilations, successful and failed compilations, total runs, error counts by category, compile intervals) and a chronological array of events with a type, a timestamp and a target.
+## 4. Objectives
 
-**The PDF report contains** a pie chart of error frequency by category, a histogram of the time between compilation errors, a line chart of failed against successful compilations, and a table of compile success rates and compile-to-run ratios.
+The project objectives are to:
 
-**Architecture:** listeners place events in a thread-safe queue. A background thread processes and stores them so that the BlueJ interface is never slowed down. The queue is saved to a temporary backup file every few minutes in case BlueJ or the system crashes. When BlueJ closes (or the plugin is stopped from its menu), the remaining events are processed, the final JSON is written and the PDF is generated.
+1.  Capture relevant project and class lifecycle activity.
+2.  Record selected editor interactions, including activity and
+    idle-time information.
+3.  Track compilation attempts and distinguish successful compilations
+    from compilation errors.
+4.  Record program and method execution outcomes, including normal
+    completion, runtime-exception outcomes, and user-terminated
+    executions.
+5.  Convert collected telemetry into a timestamped JSON structure with
+    session information.
+6.  Aggregate event data into useful session metrics and report
+    sections.
+7.  Generate a PDF report containing summaries and visual or tabular
+    information.
+8.  Apply object-oriented design principles and design patterns to keep
+    the implementation modular.
+9.  Use automated JUnit 5 tests to validate internal components
+    independently of the BlueJ graphical interface.
 
-**The plugin ignores** source text, file contents, personal identifiers and activity outside BlueJ.
+## 5. Scope
 
-## Objectives of the lifecycle and execution modules
+### 5.1 Included in the project
 
-These modules are the part of the scope documented in detail on this wiki.
+  -----------------------------------------------------------------------
+  Area                                Scope
+  ----------------------------------- -----------------------------------
+  Project and class lifecycle         Tracking project opening/closing
+                                      and class creation, modification,
+                                      renaming, and deletion where the
+                                      BlueJ API provides sufficient event
+                                      information or a documented
+                                      inference can be made
 
-| # | Objective | Status |
-|---|---|---|
-| O1 | Record when a project is opened and closed | Met |
-| O2 | Record when a class is created, modified, renamed and deleted | Met, with the limits listed below |
-| O3 | Record program runs: constructor calls, instance method calls, static method calls and `main` | Met |
-| O4 | Record the outcome of every run: completed, runtime exception or terminated by the user | Met |
-| O5 | Keep run counters (total, completed, exception, terminated) that the session metadata and the compile-to-run ratio can use | Met |
-| O6 | Keep all BlueJ-specific code in thin adapter classes so that the logic can be unit tested without BlueJ | Met |
-| O7 | Protect privacy: no source code, no parameter values and no personal identifiers are recorded | Met |
+  Editor interactions                 Capturing selected keyboard and
+                                      file-change activity, coordinating
+                                      interaction sources, and
+                                      identifying idle periods
 
-## Boundaries: what the modules do and do not do
+  Compilation events                  Recording compile attempts and
+                                      success/failure outcomes, and
+                                      classifying compiler errors
 
-| Area | Behaviour | Reason |
-|---|---|---|
-| Project creation and deletion | **Not reported as such.** A new project appears as a project being opened; deletion is not reported | BlueJ's extensions API only has open and close events for projects |
-| Class modification | Reported once per edit session: the first edit after the class was last compiled | BlueJ only reports when a class's compile state changes, so repeated edits to an already uncompiled class send no event |
-| Every individual edit and typing cadence | Not recorded here | Handled by the editor-interactions component of the plugin |
-| Runtime exceptions | The run is recorded as an exception, with the class and object involved | The API event does not include the exception type or message, and BlueJ leaves the method name empty for failed runs |
-| Console output summaries | **Not captured** | BlueJ's extensions API provides no way to read the output of the program a student runs |
-| Parameter values and result values | Not recorded; only the parameter count and the result's type are kept | Privacy scope from Activity 1 |
-| Stride classes and non-Java activity | Not covered | Outside the project scope |
+  Execution events                    Recording
+                                      constructor/method/program
+                                      invocations and their completion,
+                                      exception, or termination outcomes
 
-Each limit was confirmed by reading the BlueJ extensions API documentation and by observing real BlueJ sessions. The evidence is described in [Design](Design#findings-from-real-bluej-sessions-that-shaped-the-design) and [Testing and Evaluation](Testing-and-Evaluation).
+  JSON export                         Serialising session metadata, event
+                                      records, and derived summaries into
+                                      a structured JSON document
 
-## How to read this wiki
+  PDF reporting                       Aggregating telemetry and
+                                      generating a PDF report with report
+                                      sections, metrics, tables, and
+                                      charts
 
-1. Start with [How to Run](How-to-Run) to build the plugin and see it working.
-2. Read [Design](Design) for the architecture, patterns and SOLID reasoning.
-3. Use [API Reference](API-Reference) to look up any class, field or method.
-4. See [Testing and Evaluation](Testing-and-Evaluation) for the test suite and the evaluation scenarios.
+  Quality assurance                   Testing internal components with
+                                      JUnit 5 and evaluating test
+                                      coverage
+  -----------------------------------------------------------------------
+
+### 5.2 Outside the guaranteed scope / implementation limitations
+
+The BlueJ Extensions API does not expose every desired action as a
+direct, complete event. The implementation must therefore distinguish
+directly observed information from inferred or unavailable information.
+
+-   **Project creation and deletion:** lifecycle tracking is based on
+    project open/close callbacks. These callbacks do not constitute
+    direct notifications that a project was newly created or permanently
+    deleted.
+-   **Class creation:** where no direct class-created callback is
+    available, the implementation can identify a class the first time it
+    is observed by the relevant tracking logic. This is an inference
+    based on observation, not a dedicated BlueJ creation event.
+-   **Class modification:** class-state changes, such as becoming
+    uncompiled after an edit and later being compiled, are used to
+    represent modification activity. This is not a record of every
+    keystroke or every intermediate edit.
+-   **Execution exception details:** the execution callback can identify
+    an exception outcome, but the BlueJ API information used by the
+    tracker does not reliably provide the exception type or message.
+-   **Console output:** the execution callback does not provide a
+    general console-output stream. Any console summary must therefore be
+    limited to information actually available through the implemented
+    mechanism; the project should not claim complete console capture
+    unless separately demonstrated.
+-   **Editor privacy:** editor interaction telemetry is intended to
+    record interaction metadata rather than the student's typed source
+    text. The JSON output must not contain raw key text.
+
+These limitations are important when interpreting reports. An event that
+the API does not expose cannot be treated as proof that the
+corresponding action did not occur.
+
+## 6. Intended Users
+
+The main intended users are:
+
+-   **Students/developers:** use BlueJ as usual while the extension
+    records supported development activity.
+-   **Instructors or evaluators:** inspect generated session data and
+    reports to understand selected aspects of the development process.
+-   **Project maintainers:** build, test, and extend the telemetry
+    components.
+
+## 7. Expected Outputs
+
+The system is designed to produce two principal output formats.
+
+### 7.1 JSON telemetry file
+
+The JSON output stores structured session information and telemetry
+events. The documented serialisation design includes a schema version,
+session information, and an ordered collection of events. Session-level
+information may include timestamps, duration, compilation totals, run
+totals, runtime-exception counts, error-category counts, and compile
+intervals, subject to the data available for that session.
+
+Each event contains common identifying information such as its event
+type, timestamp, and target, together with fields specific to the event
+category.
+
+### 7.2 PDF session report
+
+The PDF report presents selected session information in a human-readable
+form. The report implementation includes report sections, metrics,
+tables, and chart support. The documented report components include
+summary, charts, timeline, quality-table, and session-end sections. The
+exact values displayed depend on the events collected for the session.
+
+## 8. Quality and Engineering Expectations
+
+The implementation is expected to follow sound software engineering
+practices:
+
+-   Use modular classes with clear responsibilities.
+-   Separate BlueJ-specific adapters/listeners from internal
+    event-processing logic where practical.
+-   Use stable event models and a consistent serialisation structure.
+-   Handle failures defensively so telemetry or export errors do not
+    disrupt the BlueJ programming environment.
+-   Test internal logic independently of the BlueJ GUI.
+-   Maintain traceable documentation that identifies the student
+    responsible for each documented contribution.
+
+The project handout calls for JUnit 5 test suites and gives a minimum
+code-coverage target of 75% or higher. The actual results for the
+current repository version are documented separately on [Testing and
+Evaluation](Testing-and-Evaluation).
+
+## 9. Team Contributions
+
+  -----------------------------------------------------------------------
+  Student                             Main contribution areas
+  ----------------------------------- -----------------------------------
+  **Mohammed Oves Kalam**             Project and class lifecycle
+                                      tracking; execution-event tracking;
+                                      the JUnit 5 unit-testing and
+                                      quality-assurance work
+
+  **Reon Toney**                      Editor-interaction architecture and
+                                      components; PDF report/export
+                                      functionality, report commands,
+                                      charts, metrics, and report
+                                      sections
+
+  **Josiah Alexis**                   Compilation-event tracking and
+                                      compiler-error classification; JSON
+                                      serialisation and session export;
+                                      event-mapping refactoring;
+                                      supporting editor-event and PDF
+                                      wiring
+  -----------------------------------------------------------------------
+
+Individual class-level attribution is provided in the [API
+Reference](API-Reference). This table summarises the reported
+contribution areas; the repository's committed source and Git history
+should be used when confirming the final state of any class or change.
+
+## 10. Guide to the Remaining Documentation
+
+-   [API Reference](API-Reference) describes the important classes,
+    interfaces, event models, and their responsibilities, with student
+    attribution.
+-   [Design](Design) explains the architecture, event flow, design
+    decisions, and design patterns.
+-   [How to Run](How-to-Run) provides the environment setup, build,
+    installation, and execution instructions.
+-   [Testing and Evaluation](Testing-and-Evaluation) describes the test
+    suite, commands, test coverage, and evaluation scenarios.
