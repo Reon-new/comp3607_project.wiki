@@ -1,172 +1,235 @@
 # How to Run
 
-This page takes you from a fresh computer to seeing telemetry events appear while you use BlueJ. Commands are shown for macOS; the Windows and Linux differences are noted in each step.
+**Course:** COMP3607 – Object Oriented Programming II  
+**Project:** BlueJ Telemetry Analytics Extension  
+**Group:** 30
 
-## Requirements
+This guide explains how to build, install, and run the Group 30 BlueJ Telemetry Analytics Extension. The project uses Java, the BlueJ Extensions API, Maven, and JUnit 5.
 
-| Requirement | Version | Why |
-|---|---|---|
-| BlueJ | 6.0.1 | The host application. BlueJ 6.0.1 runs on Java 21 |
-| JDK | 21 or newer | To compile the project (the build targets Java 21) |
-| Maven | 3.9 or newer | Builds, tests and packages the project |
-| Git | any recent version | To clone the repository |
+> **Important:** The exact Java version and BlueJ extension directory depend on the BlueJ installation. The development setup documented for this project used BlueJ 6.0.1 with Java 21.0.6, but that is an environment-specific example. Use a Java version compatible with the BlueJ version installed on your computer and the project's Maven configuration.
 
-Check what you already have:
+## 1. Prerequisites
 
-```
+Install or have access to:
+
+- **BlueJ** — required to load and run the extension.
+- **A compatible JDK** — use the Java version required by the project's `pom.xml` and compatible with your BlueJ installation.
+- **Apache Maven** — used to compile, test, and package the project.
+- **Git** — used to clone the repository and retrieve the latest changes.
+- **A Java IDE or editor** — for example, Visual Studio Code or IntelliJ IDEA.
+
+Verify Java and Maven from a terminal:
+
+```bash
 java -version
-mvn -v
+mvn -version
 git --version
 ```
 
-Each command should print a version number. If one prints `command not found`, install it first (on macOS with Homebrew: `brew install maven git`, and `brew install --cask temurin@21` for the JDK).
+If a command is not recognised, install the missing tool and reopen the terminal.
 
-## Step 1. Clone the repository
+## 2. Obtain the project source
 
-```
-git clone https://github.com/Reon-new/comp3607_project.git
-cd comp3607_project
-```
+If you have not already cloned the group repository, use the repository URL supplied by your group:
 
-## Step 2. Register BlueJ's jar with Maven (one time per computer)
-
-The plugin is compiled against BlueJ's own `bluej.jar`, which is not published on Maven Central. Install it into your local Maven repository once.
-
-macOS:
-
-```
-mvn install:install-file -Dfile=/Applications/BlueJ.app/Contents/Java/bluej.jar -DgroupId=org.bluej -DartifactId=bluej -Dversion=6.0.1 -Dpackaging=jar
+```bash
+git clone <GROUP-30-REPOSITORY-URL>
+cd <REPOSITORY-FOLDER>
 ```
 
-Windows and Linux: `bluej.jar` is normally in the `lib` folder of the BlueJ installation (search your computer for `bluej.jar` if it is not there). Use that path after `-Dfile=`.
+If you already have the repository locally, open a terminal in its root directory and update your local `main` branch:
 
-The command should finish with `BUILD SUCCESS`. Run it from any folder that does not contain a `pom.xml` (for example your home folder).
-
-## Step 3. Run the tests
-
-From the project folder:
-
+```bash
+git checkout main
+git pull origin main
 ```
+
+The project root should contain the Maven project file `pom.xml`.
+
+## 3. Check the BlueJ API configuration
+
+The extension compiles against the BlueJ Extensions API. The project configuration must reference the BlueJ library (`bluej.jar`) that corresponds to the installed BlueJ version.
+
+On macOS, the library is inside the BlueJ application bundle. The exact internal location can vary between BlueJ packages. To locate it, you can search the installed application:
+
+```bash
+find /Applications/BlueJ.app -type f -name bluej.jar
+```
+
+Use the path that actually exists on your machine. Do not copy a path from another computer without checking it first.
+
+The Maven configuration must also target a Java version compatible with the BlueJ runtime. If the project does not compile because of a Java-version mismatch or a missing BlueJ library, check the Java version and BlueJ dependency configuration in `pom.xml` before changing source code.
+
+## 4. Run the automated tests
+
+From the project root, run:
+
+```bash
 mvn clean test
 ```
 
-All tests should pass. The end of the output looks like this (the total includes the whole team's tests):
+Maven will clean previous build output, compile the project and run the JUnit test suite.
 
+A successful run ends with:
+
+```text
+BUILD SUCCESS
 ```
-[INFO] Tests run: 33, Failures: 0, Errors: 0, Skipped: 0
-[INFO] BUILD SUCCESS
-```
 
-Warnings that mention `threadchecker.Tag` come from BlueJ's jar and can be ignored.
+Review the test summary for the number of tests, failures, and errors. If the build fails, read the first compilation or test error in the Maven output and resolve that issue before packaging the extension.
 
-## Step 4. Build the extension
+## 5. Build the extension JAR
 
-```
+After the tests pass, package the extension:
+
+```bash
 mvn clean package
 ```
 
-This creates `target/comp3607_project-1.0-SNAPSHOT.jar`. The jar's manifest names the extension entry class, so BlueJ knows where to start.
+A successful build ends with:
 
-## Step 5. Install the extension into BlueJ
-
-1. **Quit BlueJ completely** (on macOS press Cmd+Q; closing the window is not enough).
-2. Copy the jar into BlueJ's `extensions2` folder, which sits next to `bluej.jar`.
-
-macOS:
-
-```
-cp target/comp3607_project-1.0-SNAPSHOT.jar /Applications/BlueJ.app/Contents/Java/extensions2/
+```text
+BUILD SUCCESS
 ```
 
-Windows and Linux: copy the jar into the `extensions2` folder inside the `lib` folder of the BlueJ installation. If the command line is refused permission, copy the file with the file manager instead.
+The development instructions for this repository recorded the output JAR as:
 
-## Step 6. Check that the extension is loaded
-
-1. Start BlueJ.
-2. Open **BlueJ → About BlueJ** (on Windows and Linux: **Help → About BlueJ**). The line **Debug log file** shows where BlueJ writes its log, and **Open Folder** takes you there. On macOS the file is `~/Library/Preferences/org.bluej/bluej-debuglog.txt`.
-3. Read the telemetry lines from that file.
-
-macOS and Linux:
-
-```
-grep Telemetry ~/Library/Preferences/org.bluej/bluej-debuglog.txt
+```text
+target/comp3607_project-1.0-SNAPSHOT.jar
 ```
 
-(on Linux use the path shown in the About window). Windows:
+Check the actual `target` directory after packaging. If the artifact name differs, use the JAR produced by the current `pom.xml`.
 
-```
-findstr Telemetry "<path shown in the About window>"
-```
+## 6. Install the extension in BlueJ
 
-You should see this line:
+1. Fully quit BlueJ before copying the new extension JAR.
+2. Locate the BlueJ extension directory for your installation. On the documented macOS setup, the extension folder was inside the BlueJ application bundle and named `extensions2`.
+3. Copy the packaged project JAR into that extension directory.
+4. Start BlueJ again.
 
-```
-[Telemetry] extension started
-```
+For the particular macOS installation documented during development, the command used was:
 
-## Step 7. Generate sample events
-
-This session produces every event type. It takes about two minutes.
-
-1. In BlueJ choose **Project → New Project…** and name it `exectest`. The log shows `PROJECT_OPENED`.
-2. Click **New Class…**, name it `Calc`, open it, replace its contents with the code below, close the editor and click **Compile**.
-
-```java
-public class Calc {
-    public int add(int a, int b) {
-        return a + b;
-    }
-
-    public int divide(int a, int b) {
-        return a / b;
-    }
-
-    public void spin() {
-        while (true) {
-        }
-    }
-
-    public static void greet() {
-        System.out.println("Hello from Calc");
-    }
-
-    public static void main(String[] args) {
-        System.out.println("main ran");
-    }
-}
+```bash
+cp target/comp3607_project-1.0-SNAPSHOT.jar \
+  /Applications/BlueJ.app/Contents/Java/extensions2/
 ```
 
-3. Right-click the **Calc** class and choose `new Calc()`, then OK. An object (`calc1`) appears on the object bench.
-4. Right-click the object and run `add(2, 3)`.
-5. Right-click the object and run `divide(4, 0)`. BlueJ shows an exception window; close it.
-6. Right-click the **Calc** class and run `void greet()`.
-7. Right-click the **Calc** class and run `void main(String[] args)`, entering `{}` as the argument.
-8. Create a new object with `new Calc()`, right-click it and run `spin()`. It never finishes. Right-click the striped bar at the bottom right of the BlueJ window and choose **Reset Machine**.
-9. Choose **Project → Close**.
+**Do not assume this path is universal.** Some BlueJ installations use a different internal application-bundle layout or a user-level extension directory. If the path does not exist, inspect the installed BlueJ application and its extension documentation rather than creating an arbitrary folder.
 
-Read the log again with the command from Step 6. You should see lines like these (timestamps shortened here):
+If macOS reports a permission error when copying into the application bundle, use an extension directory supported by that BlueJ installation and your account's permissions. Avoid changing application permissions blindly.
 
-```
-[Telemetry] PROJECT_OPENED project=exectest
-[Telemetry] CLASS_CREATED project=exectest class=Calc
-[Telemetry] EXECUTION_COMPLETED kind=CONSTRUCTOR target=Calc.<init> project=exectest object=null method=null params=0 result=bluej.extensions2.BObject
-[Telemetry] EXECUTION_COMPLETED kind=INSTANCE_METHOD target=Calc.add project=exectest object=calc1 method=add params=2 result=java.lang.Integer
-[Telemetry] EXECUTION_EXCEPTION kind=INSTANCE_METHOD target=Calc project=exectest object=calc1 method=null params=2
-[Telemetry] EXECUTION_COMPLETED kind=STATIC_METHOD target=Calc.greet project=exectest object=null method=greet params=0
-[Telemetry] EXECUTION_COMPLETED kind=MAIN_METHOD target=Calc.main project=exectest object=null method=main params=1
-[Telemetry] EXECUTION_TERMINATED kind=INSTANCE_METHOD target=Calc project=exectest object=calc1 method=null params=0
-[Telemetry] PROJECT_CLOSED project=exectest
-```
+## 7. Start a telemetry session in BlueJ
 
-To see the other lifecycle events, create a class `Dog`, edit and compile it, edit it again, rename it to `Cat` with right-click → **Rename…**, then remove it with right-click → **Remove**. The log shows `CLASS_CREATED`, `CLASS_MODIFIED`, `CLASS_RENAMED` (with `detail=Dog`) and `CLASS_DELETED`.
+After restarting BlueJ:
 
-## Troubleshooting
+1. Open a Java project in BlueJ.
+2. Open or create a class in the project.
+3. Make a small code edit and compile the class.
+4. Run a constructor or method from the object bench or BlueJ interface.
+5. If applicable, run a method that completes normally and another that produces an exception.
+6. Continue working in the editor to generate interaction activity.
+7. Close the project to trigger the configured project-close export behaviour.
 
-| Problem | Likely cause | Fix |
+The extension records only information available through the BlueJ API and its configured interaction sources. In particular, the invocation-finished callback reports an exceptional outcome but does not provide the exception type or message. It also does not provide general student-program console output.
+
+## 8. Find the generated output
+
+The extension is designed to produce two forms of output:
+
+| Output | Expected location | Purpose |
 |---|---|---|
-| Maven says it cannot find `org.bluej:bluej:6.0.1` | Step 2 was not done on this computer | Run the `install:install-file` command from Step 2 |
-| Build fails with an "invalid target release" message | JDK older than 21 | Install JDK 21 or newer and check `java -version` and `mvn -v` |
-| No `[Telemetry]` lines in the log | BlueJ was not fully restarted, or the jar is in the wrong folder | Quit BlueJ completely, check the jar is in `extensions2` next to `bluej.jar`, and start BlueJ again |
-| The log is empty or very short | You are reading an old log | Check the path in **About BlueJ**; clear the file and repeat the session |
-| `Operation not permitted` or `Permission denied` when copying the jar | The command line has no permission to write into the BlueJ folder | Copy the jar using the file manager |
-| `class state event failed: Project ... is closed` appears at start-up | BlueJ sends a class event while a project is still opening | Harmless: it is caught and logged, and the plugin carries on |
+| JSON telemetry | Relevant BlueJ project directory | Structured session metadata and timestamped event records |
+| PDF report | Generated by the PDF reporting/export component alongside the project's telemetry workflow | Human-readable summary, metrics, charts, and activity information |
+
+The JSON filename follows the documented form:
+
+```text
+telemetry-<session start>.json
+```
+
+The exporter is project-specific: it should export only the events associated with the relevant project. An empty session does not produce a telemetry file. The project-close and extension-termination paths are configured to trigger export.
+
+The exact PDF filename and output path should be confirmed from the current implementation/configuration before relying on them in a demonstration.
+
+## 9. Suggested functional smoke test
+
+After installation, use a small BlueJ project to verify the main telemetry areas.
+
+| Test activity | What to look for |
+|---|---|
+| Open a project | A project-open lifecycle event |
+| Edit and compile a class | Class state and compilation activity |
+| Compile code with a syntax error | A failed compile attempt and a classified error |
+| Correct the error and compile | A successful compile attempt |
+| Run a method successfully | A normal execution outcome |
+| Run a method that throws an exception | An exceptional execution outcome |
+| Stop a long-running method | A terminated execution outcome, if supported by the interaction |
+| Work in the editor and pause | Interaction observations and active/idle analysis |
+| Close the project | Project-close event and configured export behaviour |
+
+The test should be performed with a simple project whose expected behaviour is known. Inspect the JSON and PDF outputs rather than relying only on console messages.
+
+## 10. Troubleshooting
+
+### Maven cannot find `bluej.jar`
+
+- Confirm that BlueJ is installed.
+- Locate the actual `bluej.jar` inside the installed BlueJ application.
+- Check the BlueJ dependency path in `pom.xml`.
+- Confirm that the dependency refers to the correct BlueJ version.
+
+### Maven reports a Java version error
+
+- Run `java -version` and `mvn -version`.
+- Check the Java release configured in `pom.xml`.
+- Ensure that the JDK used to build the extension is compatible with the Java runtime used by BlueJ.
+
+### BlueJ does not load the extension
+
+- Confirm that the JAR was built successfully.
+- Confirm that the JAR was copied into a valid extension directory for that BlueJ installation.
+- Fully quit and restart BlueJ after copying the JAR.
+- Check that the JAR is the packaged extension artifact, not a test or source JAR.
+- Review BlueJ's extension/debug output for loading errors.
+
+### No JSON file appears
+
+- Confirm that the session generated telemetry events.
+- Close the project or terminate the extension so the configured export path can run.
+- Check that the export location is the project directory you expected.
+- Check the extension diagnostics for export errors.
+- Remember that empty sessions are not exported.
+
+### No PDF report appears
+
+- Confirm that the PDF reporting/export path is enabled in the current build.
+- Close the project or terminate the extension to trigger the configured report export.
+- Check diagnostic output for PDF generation errors.
+- Verify the actual configured PDF output path and filename in the current source.
+
+### Tests pass locally but fail on another machine
+
+- Check Java and Maven versions.
+- Confirm the BlueJ dependency path is valid on that machine.
+- Run `mvn clean test` from a fresh checkout.
+- Avoid committing machine-specific absolute paths in project configuration unless the build explicitly requires them and the team has agreed on that setup.
+
+## 11. Commands quick reference
+
+Run these commands from the project root:
+
+```bash
+# Update the main branch
+git checkout main
+git pull origin main
+
+# Run the JUnit test suite
+mvn clean test
+
+# Build the extension JAR
+mvn clean package
+```
+
+---
+
+**Related Wiki pages:** [Home](Home) · [Introduction](Introduction) · [API Reference](API-Reference) · [Design](Design) · [Testing and Evaluation](Testing-and-Evaluation)
